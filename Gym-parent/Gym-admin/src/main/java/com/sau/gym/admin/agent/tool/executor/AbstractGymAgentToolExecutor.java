@@ -60,6 +60,7 @@ public abstract class AbstractGymAgentToolExecutor implements GymAgentToolExecut
             );
 
             if (StringUtils.hasText(blockedMessage)) {
+
                 //如果工具需要登录，但 userId 为空，返回权限不足。
                 if (needLogin() && context.getUserId() == null) {
                     return withCostTime(

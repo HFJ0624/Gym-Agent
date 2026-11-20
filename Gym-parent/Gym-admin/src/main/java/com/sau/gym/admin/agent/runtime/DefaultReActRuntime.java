@@ -134,6 +134,7 @@ public class DefaultReActRuntime implements ReActRuntime {
         produced.add(userMessage);
 
         List<LlmToolDefinition> tools = schemaBuilder.build(runContext.getAllowedToolCodes());
+
         //系统提示与工具 Schema 属于固定开销；摘要开销由预算器按当前摘要实时计算。
         int fixedTokenOverhead = estimateToolSchemaTokens(tools)
                 + TokenEstimator.estimate(runContext.getSystemPrompt());

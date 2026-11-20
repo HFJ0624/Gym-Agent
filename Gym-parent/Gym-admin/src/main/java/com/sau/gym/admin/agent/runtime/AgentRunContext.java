@@ -279,14 +279,6 @@ public class AgentRunContext {
         }
     }
 
-    /**
-     * 追加多条消息。
-     */
-    public void addMessages(List<SessionMessage> newMessages) {
-        if (newMessages != null) {
-            messages.addAll(newMessages);
-        }
-    }
 
     /**
      * 判断本轮是否还能继续执行。

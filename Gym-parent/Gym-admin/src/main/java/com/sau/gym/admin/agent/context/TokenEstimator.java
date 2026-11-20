@@ -15,14 +15,21 @@ public final class TokenEstimator {
     }
 
     /**
-     * 估算一段文本的 Token 数。
+     * 估算一段文本的 Token 数
+     * @param text 待估算的文本
+     * @return 估算得到的token数量
      */
     public static int estimate(String text) {
+
+        //为空返回0
         if (text == null || text.isEmpty()) {
             return 0;
         }
 
+        // ascii字符计数
         int ascii = 0;
+
+        // 非ascii字符计数（中文、全角符号等）
         int nonAscii = 0;
 
         for (int i = 0; i < text.length(); i++) {
@@ -33,6 +40,8 @@ public final class TokenEstimator {
             }
         }
 
+        // 每4个ASCII字符折合1个token，向上取整；非ASCII一字一token，求和返回
         return (int) Math.ceil(ascii / 4.0D) + nonAscii;
     }
+
 }

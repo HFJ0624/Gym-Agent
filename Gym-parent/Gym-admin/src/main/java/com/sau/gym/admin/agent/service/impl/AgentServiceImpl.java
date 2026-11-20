@@ -6,7 +6,6 @@ import com.sau.gym.admin.agent.runtime.AgentRunResult;
 import com.sau.gym.admin.agent.service.AgentService;
 import com.sau.gym.admin.service.OrderService;
 import com.sau.gym.admin.agent.runtime.AgentRunStatus;
-
 import com.sau.gym.admin.agent.service.AgentTraceService;
 import com.sau.gym.admin.agent.trace.AgentTraceContext;
 import com.sau.gym.admin.agent.trace.AgentTraceInfo;
@@ -16,6 +15,7 @@ import com.sau.gym.admin.mapper.UserMapper;
 import com.sau.gym.model.dto.agent.AgentChatDto;
 import com.sau.gym.model.entity.chat.ChatRecord;
 import com.sau.gym.model.entity.user.User;
+import com.sau.gym.model.vo.order.OrderConfirmationResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -39,8 +39,7 @@ public class AgentServiceImpl implements AgentService {
 
     private final GymAgentHarness gymAgentHarness;
 
-    @org.springframework.beans.factory.annotation.Autowired
-    private com.sau.gym.admin.service.OrderService orderService;
+    private OrderService orderService;
 
     private final ChatRecordMapper chatRecordMapper;
 
@@ -136,7 +135,7 @@ public class AgentServiceImpl implements AgentService {
      * 按确认标识查询商品确认回执（只读委托）。
      */
     @Override
-    public com.sau.gym.model.vo.order.OrderConfirmationResult queryConfirmation(Long userId, String confirmationId) {
+    public OrderConfirmationResult queryConfirmation(Long userId, String confirmationId) {
         try {
             return orderService.queryConfirmation(userId, confirmationId);
         } catch (Exception e) {

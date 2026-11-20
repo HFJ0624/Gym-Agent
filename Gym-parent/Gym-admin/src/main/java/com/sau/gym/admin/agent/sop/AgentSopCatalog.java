@@ -2,6 +2,7 @@ package com.sau.gym.admin.agent.sop;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
+import lombok.Getter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ClassPathResource;
@@ -38,6 +39,7 @@ public class AgentSopCatalog {
     /**
      * 目录版本。
      */
+    @Getter
     private String catalogVersion;
 
     /**
@@ -179,13 +181,6 @@ public class AgentSopCatalog {
                 return "";
             }
         });
-    }
-
-    /**
-     * 目录版本。
-     */
-    public String getCatalogVersion() {
-        return catalogVersion;
     }
 
     /**

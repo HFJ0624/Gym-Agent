@@ -8,11 +8,9 @@ public interface GymAgentToolExecutor {
 
     /**
      * 工具编码。
-     *
      * 要求:
      * 1. 全局唯一。
      * 2. 使用英文小写 + 下划线。
-     *
      * 示例:
      * ask_gym_knowledge
      * create_booking_draft

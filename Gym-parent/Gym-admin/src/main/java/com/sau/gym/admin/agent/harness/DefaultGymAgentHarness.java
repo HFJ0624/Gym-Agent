@@ -13,6 +13,7 @@ import com.sau.gym.admin.agent.memory.service.AgentSessionMessageStore;
 import com.sau.gym.admin.agent.rewrite.QuestionRewriteRequest;
 import com.sau.gym.admin.agent.rewrite.QuestionRewriteResult;
 import com.sau.gym.admin.agent.rewrite.service.QuestionRewriteService;
+import com.sau.gym.admin.agent.run.AgentRunStage;
 import com.sau.gym.admin.agent.runtime.AgentRunContext;
 import com.sau.gym.admin.agent.runtime.AgentRunResult;
 import com.sau.gym.admin.agent.runtime.ReActRuntime;
@@ -26,6 +27,7 @@ import com.sau.gym.admin.agent.sop.SopDefinition;
 import com.sau.gym.admin.agent.store.AgentDraftStore;
 import com.sau.gym.admin.agent.store.AgentSessionLockService;
 import com.sau.gym.admin.agent.store.PendingDraft;
+import com.sau.gym.admin.agent.store.SessionWriteResult;
 import com.sau.gym.admin.agent.tool.AgentToolSelector;
 import com.sau.gym.admin.agent.tool.executor.AgentToolExecuteResult;
 import com.sau.gym.admin.agent.util.AgentSessionIdUtil;
@@ -180,10 +182,10 @@ public class DefaultGymAgentHarness implements GymAgentHarness {
         }
 
         //Redis 原子校验持有令牌后写入，关闭检查与写入之间的覆盖窗口。
-        com.sau.gym.admin.agent.store.SessionWriteResult writeResult =
+        SessionWriteResult writeResult =
                 messageStore.saveHistoryIfHolder(userId, sessionId, session.pendingHistory, session.writeTicket);
 
-        if (writeResult != com.sau.gym.admin.agent.store.SessionWriteResult.SAVED) {
+        if (writeResult != SessionWriteResult.SAVED) {
             trace("SESSION_COMMIT", "会话提交未成功", sessionId, null, "FAILED",
                     "protected write result=" + writeResult, 0L);
             return false;
@@ -201,22 +203,27 @@ public class DefaultGymAgentHarness implements GymAgentHarness {
         String runId = request.getRunId();
         String message = request.getMessage() == null ? "" : request.getMessage().trim();
 
-        //同一会话串行处理，后来者明确被拒绝，避免消息与草稿互相覆盖。
+        //步骤0：会话加锁（本请求所有业务动作的前置条件）同一会话两个请求并发跑会互相覆盖，所以同一会话必须串行处理。
         AgentSessionLockService.LockHandle lock = lockService.tryLock(
                 userId,
                 sessionId,
                 Duration.ofMillis(resolveLockTtl())
         );
 
+
+        //占锁失败。不排队不重试：后来的请求一旦执行，覆盖的是比它新的会话状态。
         if (lock == null) {
             return AgentRunResult.failed("当前会话正在处理上一条消息，请稍后再试。", "SESSION_BUSY");
         }
 
+        //占锁成功后把锁句柄存进本次会话载体，并生成受保护写入凭证（writeTicket）
+        //之后所有 Redis 状态写入（历史/草稿/槽位/运行记录）都带这个凭证，
         RunSession session = new RunSession();
         session.lockHandle = lock;
         session.writeTicket = lock.toTicket();
 
         try {
+            //0.记录trace流程
             trace("HARNESS_START", "开始处理本轮请求",
                     "sessionId=" + sessionId + ", runId=" + runId, null, "SUCCESS", null, 0L);
 
@@ -225,7 +232,8 @@ public class DefaultGymAgentHarness implements GymAgentHarness {
 
             //1.1 建立持久运行记录；失败只降级，不阻断对话。
             boolean runTracked = agentRunStore.startRunning(userId, sessionId, runId,
-                    com.sau.gym.admin.agent.run.AgentRunStage.CONSULTING.name(), session.writeTicket);
+                    AgentRunStage.CONSULTING.name(), session.writeTicket);
+
             trace("RUN_START", "建立运行记录",
                     "sessionId=" + sessionId + ", runId=" + runId,
                     "tracked=" + runTracked, "SUCCESS", null, 0L);
@@ -233,6 +241,7 @@ public class DefaultGymAgentHarness implements GymAgentHarness {
             //2. 输入安全检查。
             AgentSafetyCheckResult safetyResult = safetyService.checkUserMessage(userId, message);
 
+            //不通过直接返回
             if (!safetyResult.isAllowed()) {
                 AgentRunResult result = AgentRunResult.completed(safetyResult.getReason());
                 trace("SAFETY_CHECK", "用户输入安全检查未通过", message,
@@ -279,6 +288,9 @@ public class DefaultGymAgentHarness implements GymAgentHarness {
             return result;
 
         } finally {
+            // ========= 收尾：无论成功/失败/异常都必须释放会话锁 =========
+            // release 内部：CAS 防重复 → 停续租任务 → Lua 比较令牌删锁 → 本地标记失效。
+            // 不释放的话，同一会话后续请求会一直 SESSION_BUSY 到锁 TTL 过期。
             lock.release();
         }
     }
@@ -540,7 +552,7 @@ public class DefaultGymAgentHarness implements GymAgentHarness {
     }
 
     /**
-     * 结束本轮:组装结构化回复、提交会话快照、写最终 Trace。
+     * 结束本轮对话:组装结构化回复、提交会话快照、写最终 Trace。
      */
     private AgentRunResult finish(AgentRunResult result,
                                   AgentHarnessRequest request,

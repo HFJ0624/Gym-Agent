@@ -91,6 +91,7 @@ public class AgentDirectRouteServiceImpl implements AgentDirectRouteService {
      * 判断用户输入是否有预约意图。
      */
     private boolean hasBookingIntent(String message) {
+
         if (message == null || message.trim().isEmpty()) {
             return false;
         }

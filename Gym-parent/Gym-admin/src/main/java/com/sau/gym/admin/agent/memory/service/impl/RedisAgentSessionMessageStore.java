@@ -67,37 +67,55 @@ public class RedisAgentSessionMessageStore implements AgentSessionMessageStore {
         this.protectedRedis = protectedRedis;
     }
 
+    /***
+     *  读取会话历史快照。
+     * @param userId    用户ID，未登录时可为空
+     * @param sessionId 会话ID
+     * @return 会话历史快照；读取失败时 loadFailed=true
+     */
     @Override
     public SessionHistory loadHistory(Long userId, String sessionId) {
+
+
         SessionHistory history = new SessionHistory();
         history.setMessages(new ArrayList<>());
 
         try {
+
+            // 1. 拼接 redis key，从 redis 拿字符串
             String json = stringRedisTemplate.opsForValue().get(buildKey(userId, sessionId));
 
+            // 2. redis 里key不存在 / 是空字符串 → 正常无历史，直接返回空history
             if (!StringUtils.hasText(json)) {
                 return history;
             }
 
+            //去除空白
             String trimmed = json.trim();
 
             //兼容第一轮的纯消息数组格式。
             if (trimmed.startsWith("[")) {
+
+                // 把json直接反序列化成 List<SessionMessage>
                 List<SessionMessage> messages = objectMapper.readValue(
                         trimmed,
                         new TypeReference<List<SessionMessage>>() {
                         }
                 );
+
                 history.setMessages(messages == null ? new ArrayList<>() : messages);
+
                 return history;
             }
 
+            // 包含：messages消息列表、summary摘要、摘要版本、revision版本号、前端展示轮次displayTurns
             SessionHistory stored = objectMapper.readValue(trimmed, SessionHistory.class);
 
             if (stored == null) {
                 return history;
             }
 
+            // 把存储里的字段全部拷贝到返回对象
             history.setSummary(stored.getSummary());
             history.setSummaryVersion(stored.getSummaryVersion());
             history.setRevision(stored.getRevision());
@@ -112,6 +130,8 @@ public class RedisAgentSessionMessageStore implements AgentSessionMessageStore {
             //读取失败必须与“正常没有历史”区分：失败时历史不可信，
             //调用方不得用空历史覆盖原记录。
             log.warn("[AgentSession] 读取会话历史失败, sessionId={}, reason={}", sessionId, e.getMessage());
+
+            // 打上失败标记，把错误信息带上
             history.setLoadFailed(true);
             history.setLoadError(e.getMessage());
             return history;
@@ -179,43 +199,62 @@ public class RedisAgentSessionMessageStore implements AgentSessionMessageStore {
         }
     }
 
-    /**
-     * 去掉开头孤立的 tool 消息。
-     * 裁剪时如果正好把 assistant tool_calls 消息删掉，tool 消息就会变成非法历史。
+    /***
+     * 去掉开头孤立的 tool 消息。裁剪时如果正好把 assistant tool_calls 消息删掉，tool 消息就会变成非法历史。
+     * @param messages 历史信息
+     * @return
      */
     private List<SessionMessage> dropOrphanToolMessages(List<SessionMessage> messages) {
         List<SessionMessage> result = new ArrayList<>(messages.size());
 
+        // 用来存：已经见过的、合法的工具调用ID（来自assistant的tool_calls）
         Set<String> knownCallIds = new HashSet<>();
 
+        // 从头到尾遍历历史消息
         for (SessionMessage message : messages) {
+
+            // 空消息 / role为空，直接跳过丢弃
             if (message == null || !StringUtils.hasText(message.getRole())) {
                 continue;
             }
 
+            // ========== 分支1：当前是 assistant 消息，并且里面携带了 tool_calls（调用工具） ==========
             if ("assistant".equals(message.getRole())
                     && message.getToolCalls() != null
                     && !message.getToolCalls().isEmpty()) {
+
+                // 把这个assistant发出的所有toolCall的id，存入集合，标记为【合法ID】
                 message.getToolCalls().forEach(call -> {
                     if (call != null && StringUtils.hasText(call.getId())) {
                         knownCallIds.add(call.getId());
                     }
                 });
+
+                // 这条assistant消息保留
                 result.add(message);
                 continue;
             }
 
+            // ========== 分支2：当前是 tool 消息（工具返回结果） ==========
             if ("tool".equals(message.getRole())) {
+
+                // 判断：这个tool消息的toolCallId，是否在上面集合里（前面有对应的assistant调用）
                 if (StringUtils.hasText(message.getToolCallId())
                         && knownCallIds.contains(message.getToolCallId())) {
+
+                    // 有对应调用 → 合法，保留
                     result.add(message);
                 }
+
+                // 没有对应id → 孤立tool消息，直接丢弃，不加入result
                 continue;
             }
 
+            // ========== 分支3：其他消息（user、system等）直接保留 ==========
             result.add(message);
         }
 
+        //返回去除掉孤立tool的信息
         return result;
     }
 
